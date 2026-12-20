@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.idea/
+.vscode/
+dist/
+build/
+*.spec
+librealarm/.git.disabled/
