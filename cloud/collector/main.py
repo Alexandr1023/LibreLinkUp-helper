@@ -26,7 +26,7 @@ from pylibrelinkup.models.login import LoginResponse
 
 LOGGER = logging.getLogger(__name__)
 TABLE_NAME = "readings"
-OVERLAP = timedelta(minutes=15)
+OVERLAP = timedelta(minutes=5)
 HTTP_TIMEOUT = (3.05, 10.0)
 
 _llu_client: "TimedLibreLinkUp | None" = None

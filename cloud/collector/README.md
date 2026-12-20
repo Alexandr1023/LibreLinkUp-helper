@@ -2,7 +2,7 @@
 
 This Yandex Cloud Function runs on a one-minute timer, reads the LibreLinkUp graph once, and upserts its current and historical glucose readings into a Serverless YDB table. Its state is kept in YDB; the collector does not depend on the desktop app being open.
 
-The frequency of available measurements depends on the sensor and LibreLinkUp synchronization. Polling once a minute checks for new data promptly; it does not make the sensor produce more frequent measurements. A 15-minute overlap is re-upserted each run to repair recent gaps or corrected values. The YDB primary key makes these writes idempotent.
+The frequency of available measurements depends on the sensor and LibreLinkUp synchronization. Polling once a minute checks for new data promptly; it does not make the sensor produce more frequent measurements. A five-minute overlap is re-upserted each run to repair brief gaps or corrected values. The YDB primary key makes these writes idempotent.
 
 ## Files
 
