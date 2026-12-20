@@ -1,9 +1,13 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
+from pylibrelinkup import APIUrl
 from main import (
     GlucoseRecord,
+    LoginResponseShapeError,
+    TimedLibreLinkUp,
     normalize_timestamp,
     record_from_measurement,
     records_from_graph,
@@ -12,6 +16,35 @@ from main import (
 
 
 class CollectorDataTests(unittest.TestCase):
+    @patch("main.requests.post")
+    def test_login_sends_email_and_password_fields_without_logging_values(
+        self, post: Mock
+    ) -> None:
+        response = Mock(status_code=200)
+        response.json.return_value = {"data": {}}
+        post.return_value = response
+        client = TimedLibreLinkUp(
+            email="person@example.test",
+            password="fake-test-password",
+            api_url=APIUrl.from_string("EU2"),
+        )
+
+        with self.assertRaises(LoginResponseShapeError) as raised:
+            client.authenticate()
+
+        request = post.call_args.kwargs
+        self.assertEqual(
+            request["json"],
+            {"email": "person@example.test", "password": "fake-test-password"},
+        )
+        self.assertTrue(request["url"].endswith("/llu/auth/login"))
+        self.assertIn("request_fields=email,password", raised.exception.safe_diagnostic)
+        self.assertIn("email_present=True", raised.exception.safe_diagnostic)
+        self.assertIn("password_present=True", raised.exception.safe_diagnostic)
+        self.assertIn("response_keys=data", raised.exception.safe_diagnostic)
+        self.assertIn("data_type=dict", raised.exception.safe_diagnostic)
+        self.assertNotIn("fake-test-password", raised.exception.safe_diagnostic)
+
     def test_normalize_timestamp_converts_to_utc_and_sorts(self) -> None:
         timestamp = datetime(2026, 12, 19, 12, 30, tzinfo=timezone(timedelta(hours=3)))
 

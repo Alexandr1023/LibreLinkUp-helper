@@ -42,6 +42,45 @@ class GlucoseRecord:
     trend: int = 0
 
 
+class LoginResponseShapeError(AuthenticationError):
+    """Authentication response did not match the client schema; diagnostic is value-free."""
+
+    def __init__(self, diagnostic: str) -> None:
+        super().__init__("LibreLinkUp login response did not match the expected schema.")
+        self.safe_diagnostic = diagnostic
+
+
+def _safe_validation_summary(error: ValidationError) -> str:
+    issues = error.errors(include_input=False)
+    paths = sorted(
+        {
+            ".".join(
+                "".join(char for char in str(part) if char.isalnum() or char in "._-")[:48]
+                for part in issue.get("loc", ())
+            )
+            for issue in issues
+            if issue.get("loc")
+        }
+    )
+    error_types = sorted(
+        {str(issue.get("type", "validation_error")) for issue in issues}
+    )
+    return (
+        f"response_fields={','.join(paths[:8]) or 'unknown'}; "
+        f"validation_types={','.join(error_types[:8]) or 'unknown'}"
+    )
+
+
+def _safe_mapping_keys(value: object) -> str:
+    if not isinstance(value, dict):
+        return "not_object"
+    keys = sorted(
+        "".join(char for char in str(key) if char.isalnum() or char in "._-")[:48]
+        for key in value
+    )
+    return ",".join(keys[:12]) or "none"
+
+
 class TimedLibreLinkUp(PyLibreLinkUp):
     """PyLibreLinkUp client with bounded network timeouts for serverless runs."""
 
@@ -61,10 +100,11 @@ class TimedLibreLinkUp(PyLibreLinkUp):
         return response.json()
 
     def authenticate(self) -> None:
+        login_payload = self.login_args.model_dump()
         response = requests.post(
             url=f"{self.api_url}/llu/auth/login",
             headers=self._get_headers(),
-            json=self.login_args.model_dump(),
+            json=login_payload,
             timeout=HTTP_TIMEOUT,
         )
         response.raise_for_status()
@@ -85,7 +125,16 @@ class TimedLibreLinkUp(PyLibreLinkUp):
         try:
             login = LoginResponse.model_validate(payload)
         except ValidationError as error:
-            raise AuthenticationError("Invalid login credentials") from error
+            request_fields = ",".join(sorted(str(key) for key in login_payload)) or "none"
+            diagnostic = (
+                f"http_status={response.status_code}; request_fields={request_fields}; "
+                f"email_present={bool(login_payload.get('email'))}; "
+                f"password_present={bool(login_payload.get('password'))}; "
+                f"response_keys={_safe_mapping_keys(payload)}; "
+                f"data_type={type(data).__name__}; "
+                f"{_safe_validation_summary(error)}"
+            )
+            raise LoginResponseShapeError(diagnostic) from error
 
         self._set_token(login.data.authTicket.token)
         self._set_account_id_hash(login.data.user.id)
@@ -333,6 +382,11 @@ def handler(event: object, context: object) -> dict[str, int | str]:
         status = error.response.status_code if error.response is not None else "unknown"
         LOGGER.error("LibreLinkUp HTTP request failed (status=%s)", status)
         raise RuntimeError(f"LibreLinkUp request failed (status={status}).") from None
+    except LoginResponseShapeError as error:
+        LOGGER.error("LibreLinkUp login response validation failed (%s)", error.safe_diagnostic)
+        raise RuntimeError(
+            f"LibreLinkUp login response validation failed ({error.safe_diagnostic})."
+        ) from None
     except Exception as error:
         # Exceptions from requests can contain the patient's ID in their URL.
         # Log the exception type only; never place health values or identifiers in logs.
