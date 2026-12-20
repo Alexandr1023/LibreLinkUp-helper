@@ -8,4 +8,6 @@ venv/
 dist/
 build/
 *.spec
+.venv*/
 librealarm/.git.disabled/
+cloud/collector/dist/
