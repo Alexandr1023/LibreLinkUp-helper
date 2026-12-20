@@ -21,7 +21,10 @@ class CollectorDataTests(unittest.TestCase):
         self, post: Mock
     ) -> None:
         response = Mock(status_code=200)
-        response.json.return_value = {"data": {}}
+        response.json.return_value = {
+            "error": {"message": "fake account invalid password rejection detail"},
+            "status": False,
+        }
         post.return_value = response
         client = TimedLibreLinkUp(
             email="person@example.test",
@@ -41,9 +44,12 @@ class CollectorDataTests(unittest.TestCase):
         self.assertIn("request_fields=email,password", raised.exception.safe_diagnostic)
         self.assertIn("email_present=True", raised.exception.safe_diagnostic)
         self.assertIn("password_present=True", raised.exception.safe_diagnostic)
-        self.assertIn("response_keys=data", raised.exception.safe_diagnostic)
+        self.assertIn("response_keys=error,status", raised.exception.safe_diagnostic)
         self.assertIn("data_type=dict", raised.exception.safe_diagnostic)
+        self.assertIn("api_error_category=credential_rejection", raised.exception.safe_diagnostic)
+        self.assertIn("api_status_is_false=True", raised.exception.safe_diagnostic)
         self.assertNotIn("fake-test-password", raised.exception.safe_diagnostic)
+        self.assertNotIn("fake account invalid password rejection detail", raised.exception.safe_diagnostic)
 
     def test_normalize_timestamp_converts_to_utc_and_sorts(self) -> None:
         timestamp = datetime(2026, 12, 19, 12, 30, tzinfo=timezone(timedelta(hours=3)))

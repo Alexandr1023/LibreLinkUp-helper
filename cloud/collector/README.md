@@ -39,7 +39,7 @@ Create a Timer trigger for the function with cron expression:
 * * * * ? *
 ```
 
-Yandex documents this expression as once per minute; timer cron uses UTC. Check the function logs after the first invocation. Successful runs log record counts and elapsed time. Failures log the exception type; a login-response schema mismatch also logs HTTP status, request field names and presence flags, response key names and types, and response validation field names/types. No credential values, patient IDs, or glucose values are logged.
+Yandex documents this expression as once per minute; timer cron uses UTC. Check the function logs after the first invocation. Successful runs log record counts and elapsed time. Failures log the exception type; a login-response schema mismatch also logs HTTP status, request field names and presence flags, response key names and types, and response validation field names/types, and an allowlisted category for any API error string. The API error text itself is never logged. No credential values, patient IDs, or glucose values are logged.
 
 ## Expected volume and cost
 

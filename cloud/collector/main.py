@@ -81,6 +81,51 @@ def _safe_mapping_keys(value: object) -> str:
     return ",".join(keys[:12]) or "none"
 
 
+def _classify_error_text(text: str) -> str | None:
+    text = text.casefold()
+    if any(term in text for term in ("invalid credential", "invalid password", "unauthorized", "authentication failed", "неверн", "неправильн")):
+        return "credential_rejection"
+    if any(term in text for term in ("verify", "verification", "подтвержд")):
+        return "verification_required"
+    if any(term in text for term in ("locked", "blocked", "suspend", "заблок")):
+        return "account_restricted"
+    if any(term in text for term in ("rate limit", "too many", "429")):
+        return "rate_limited"
+    if any(term in text for term in ("region", "country", "регион")):
+        return "region_issue"
+    return None
+
+
+def _safe_error_category(value: object) -> str:
+    """Classify provider error data without exposing any of its values."""
+    strings: list[str] = []
+
+    def collect(item: object, depth: int = 0) -> None:
+        if depth > 3 or len(strings) >= 16:
+            return
+        if isinstance(item, str):
+            strings.append(item)
+        elif isinstance(item, dict):
+            for nested in item.values():
+                collect(nested, depth + 1)
+        elif isinstance(item, (list, tuple)):
+            for nested in item:
+                collect(nested, depth + 1)
+
+    collect(value)
+    for candidate in strings:
+        category = _classify_error_text(candidate)
+        if category:
+            return category
+    if isinstance(value, dict):
+        return f"object_keys_{_safe_mapping_keys(value) or 'none'}"
+    if not isinstance(value, str):
+        return f"non_string_{type(value).__name__}"
+    if value:
+        return "unclassified_string"
+    return "empty_string"
+
+
 class TimedLibreLinkUp(PyLibreLinkUp):
     """PyLibreLinkUp client with bounded network timeouts for serverless runs."""
 
@@ -132,6 +177,8 @@ class TimedLibreLinkUp(PyLibreLinkUp):
                 f"password_present={bool(login_payload.get('password'))}; "
                 f"response_keys={_safe_mapping_keys(payload)}; "
                 f"data_type={type(data).__name__}; "
+                f"api_error_category={_safe_error_category(payload.get('error'))}; "
+                f"api_status_is_false={payload.get('status') is False}; "
                 f"{_safe_validation_summary(error)}"
             )
             raise LoginResponseShapeError(diagnostic) from error
