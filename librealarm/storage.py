@@ -71,6 +71,16 @@ class ReadingStore:
             for row in rows
         )
 
+    def all_readings(self) -> tuple[Reading, ...]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT timestamp, value_mg_dl, trend FROM readings ORDER BY timestamp ASC"
+            ).fetchall()
+        return tuple(
+            Reading(datetime.fromisoformat(row[0]), float(row[1]), int(row[2]))
+            for row in rows
+        )
+
     def recent_hours(self, hours: int = 12) -> tuple[Reading, ...]:
         cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
         with self._connect() as connection:
@@ -115,6 +125,28 @@ class ReadingStore:
                 FROM events ORDER BY occurred_at DESC, id DESC LIMIT ?
                 """,
                 (limit,),
+            ).fetchall()
+        return tuple(
+            DataEvent(
+                occurred_at=datetime.fromisoformat(row[0]),
+                category=row[1],
+                details=row[2],
+                carbohydrates_g=row[3],
+                bread_units=row[4],
+                insulin_units=row[5],
+                insulin_name=row[6] or "",
+            )
+            for row in rows
+        )
+
+    def all_events(self) -> tuple[DataEvent, ...]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT occurred_at, category, details, carbohydrates_g,
+                       bread_units, insulin_units, insulin_name
+                FROM events ORDER BY occurred_at, id
+                """
             ).fetchall()
         return tuple(
             DataEvent(

@@ -1,0 +1,2 @@
+# Optional experiment environment; keep the desktop app's base install lightweight.
+glupredkit>=1.0.32,<2
