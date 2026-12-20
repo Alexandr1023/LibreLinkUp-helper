@@ -337,4 +337,6 @@ def handler(event: object, context: object) -> dict[str, int | str]:
         # Exceptions from requests can contain the patient's ID in their URL.
         # Log the exception type only; never place health values or identifiers in logs.
         LOGGER.error("collector failed (error_type=%s)", type(error).__name__)
-        raise RuntimeError("Collector run failed. See the sanitized log entry.") from None
+        raise RuntimeError(
+            f"Collector run failed (error_type={type(error).__name__}); see the sanitized log entry."
+        ) from None

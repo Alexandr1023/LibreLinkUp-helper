@@ -39,7 +39,7 @@ Create a Timer trigger for the function with cron expression:
 * * * * ? *
 ```
 
-Yandex documents this expression as once per minute; timer cron uses UTC. Check the function logs after the first invocation. They contain counts and elapsed time, not credentials, patient IDs, or glucose values.
+Yandex documents this expression as once per minute; timer cron uses UTC. Check the function logs after the first invocation. Successful runs log record counts and elapsed time; failures log only the exception type. Logs do not contain credentials, patient IDs, or glucose values.
 
 ## Expected volume and cost
 
