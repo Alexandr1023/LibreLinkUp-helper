@@ -14,7 +14,7 @@ except ImportError:
 
 from .config import AppSettings, SettingsStore
 from .llu_service import LibreLinkUpService
-from .models import ConnectionState, DataSnapshot, MMOL_PER_MGDL, Reading
+from .models import ConnectionState, DataEvent, DataSnapshot, MMOL_PER_MGDL, Reading
 from .notifications import show_alert
 from .paths import DATABASE_PATH
 from .storage import ReadingStore
@@ -86,6 +86,7 @@ class LibreAlarmApp:
         self._build_shell()
         self._build_overview()
         self._build_history()
+        self._build_events()
         self._build_settings()
         self.show_page("overview")
         self._refresh_history_table()
@@ -172,6 +173,7 @@ class LibreAlarmApp:
         for key, label in (
             ("overview", "◉   Обзор"),
             ("history", "▤   История"),
+            ("events", "✎   Журнал событий"),
             ("settings", "⚙   Настройки"),
         ):
             button = tk.Button(
@@ -537,6 +539,189 @@ class LibreAlarmApp:
         )
         self.settings_note.pack(fill="x", padx=32, pady=(0, 12))
 
+    def _build_events(self) -> None:
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["events"] = page
+        header = self._page_header(
+            page,
+            "Журнал событий",
+            "Записи для будущей персональной оценки динамики",
+        )
+        self.add_event_button = self._button(
+            header,
+            "+  Добавить событие",
+            self._open_event_dialog,
+            primary=True,
+        )
+        self.add_event_button.pack(side="right", padx=30, pady=(22, 0))
+
+        note = self._info_box(
+            page,
+            "Записывайте время еды, углеводы в граммах и ХЕ, фактически введённый инсулин и активность. Значения можно оставить пустыми. Приложение не рассчитывает дозу.",
+        )
+        note.pack(fill="x", padx=30, pady=(0, 14))
+
+        card = self._card(page)
+        card.pack(fill="both", expand=True, padx=30, pady=(0, 15))
+        columns = ("time", "category", "details", "carbs", "insulin")
+        self.events_tree = ttk.Treeview(card, columns=columns, show="headings", selectmode="browse")
+        for column, title in (
+            ("time", "ВРЕМЯ"),
+            ("category", "ТИП"),
+            ("details", "ОПИСАНИЕ"),
+            ("carbs", "УГЛЕВОДЫ"),
+            ("insulin", "УЖЕ ВВЕДЕНО"),
+        ):
+            self.events_tree.heading(column, text=title)
+        self.events_tree.column("time", width=155, anchor="w")
+        self.events_tree.column("category", width=115, anchor="w")
+        self.events_tree.column("details", width=270, anchor="w")
+        self.events_tree.column("carbs", width=165, anchor="w")
+        self.events_tree.column("insulin", width=190, anchor="w")
+        self.events_tree.pack(fill="both", expand=True, padx=14, pady=14)
+        self.events_empty = tk.Label(
+            card,
+            text="Пока нет записей. Журнал поможет собрать данные для проверки будущего прогноза.",
+            bg=CARD,
+            fg=MUTED,
+            font=("Segoe UI", 10),
+        )
+        self.events_empty.place(relx=0.5, rely=0.55, anchor="center")
+        self._refresh_events_table()
+
+    def _open_event_dialog(self) -> None:
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Добавить событие")
+        dialog.configure(bg=CARD)
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        dialog.geometry("470x590")
+
+        category_var = tk.StringVar(value="Еда")
+        time_var = tk.StringVar(value=datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"))
+        details_var = tk.StringVar()
+        carbs_var = tk.StringVar()
+        he_var = tk.StringVar()
+        insulin_var = tk.StringVar()
+        insulin_name_var = tk.StringVar()
+
+        self._section_title(dialog, "Новое событие", "Локальная запись, без отправки данных в облако")
+        self._field_label(dialog, "Категория")
+        category_combo = ttk.Combobox(
+            dialog,
+            textvariable=category_var,
+            values=("Еда", "Инсулин", "Активность", "Сон", "Самочувствие", "Другое"),
+            state="readonly",
+        )
+        category_combo.pack(fill="x", padx=20, pady=(5, 12))
+        self._field_label(dialog, "Дата и время (ГГГГ-ММ-ДД ЧЧ:ММ)")
+        self._entry(dialog, time_var).pack(fill="x", padx=20, pady=(5, 12))
+        self._field_label(dialog, "Описание / блюдо / заметка")
+        self._entry(dialog, details_var).pack(fill="x", padx=20, pady=(5, 12))
+
+        amount_row = tk.Frame(dialog, bg=CARD)
+        amount_row.pack(fill="x", padx=20, pady=(0, 12))
+        amount_row.grid_columnconfigure(0, weight=1)
+        amount_row.grid_columnconfigure(1, weight=1)
+        amount_labels = (("Углеводы, г", carbs_var, 0), ("ХЕ", he_var, 1))
+        for label, variable, column in amount_labels:
+            cell = tk.Frame(amount_row, bg=CARD)
+            cell.grid(row=0, column=column, sticky="ew", padx=(0, 8) if column == 0 else (8, 0))
+            self._field_label(cell, label)
+            self._entry(cell, variable).pack(fill="x", padx=0, pady=(5, 0))
+
+        self._field_label(dialog, "Уже введённый инсулин, ЕД")
+        self._entry(dialog, insulin_var).pack(fill="x", padx=20, pady=(5, 12))
+        self._field_label(dialog, "Название инсулина (необязательно)")
+        self._entry(dialog, insulin_name_var).pack(fill="x", padx=20, pady=(5, 12))
+
+        tk.Label(
+            dialog,
+            text="Вносите только уже случившиеся события. Не используйте журнал для выбора дозы.",
+            bg=CARD,
+            fg=AMBER,
+            font=("Segoe UI", 8),
+            wraplength=410,
+            justify="left",
+        ).pack(anchor="w", padx=20, pady=(0, 14))
+
+        buttons = tk.Frame(dialog, bg=CARD)
+        buttons.pack(fill="x", padx=20, pady=(0, 18))
+        self._button(buttons, "Отмена", dialog.destroy, secondary=True).pack(side="right")
+
+        def save_event() -> None:
+            try:
+                occurred_at = datetime.strptime(time_var.get().strip(), "%Y-%m-%d %H:%M").astimezone()
+                carbohydrates = self._optional_positive_number(carbs_var.get(), "Углеводы")
+                bread_units = self._optional_positive_number(he_var.get(), "ХЕ")
+                insulin_units = self._optional_positive_number(insulin_var.get(), "Инсулин")
+            except ValueError as exc:
+                messagebox.showwarning("Проверьте запись", str(exc), parent=dialog)
+                return
+            details = details_var.get().strip()
+            if not details and not any(value is not None for value in (carbohydrates, bread_units, insulin_units)):
+                messagebox.showwarning("Пустая запись", "Добавьте описание или одно из числовых значений.", parent=dialog)
+                return
+            self.reading_store.save_event(
+                DataEvent(
+                    occurred_at=occurred_at,
+                    category=category_var.get(),
+                    details=details,
+                    carbohydrates_g=carbohydrates,
+                    bread_units=bread_units,
+                    insulin_units=insulin_units,
+                    insulin_name=insulin_name_var.get().strip(),
+                )
+            )
+            dialog.destroy()
+            self._refresh_events_table()
+
+        self._button(buttons, "Сохранить событие", save_event, primary=True).pack(side="right", padx=(0, 8))
+
+    @staticmethod
+    def _optional_positive_number(raw: str, label: str) -> float | None:
+        raw = raw.strip().replace(",", ".")
+        if not raw:
+            return None
+        value = float(raw)
+        if value <= 0:
+            raise ValueError(f"{label}: укажите положительное значение или оставьте поле пустым.")
+        return value
+
+    def _refresh_events_table(self) -> None:
+        if not hasattr(self, "events_tree"):
+            return
+        for item in self.events_tree.get_children():
+            self.events_tree.delete(item)
+        events = self.reading_store.recent_events(250)
+        for event in events:
+            carbs = []
+            if event.carbohydrates_g is not None:
+                carbs.append(f"{event.carbohydrates_g:g} г")
+            if event.bread_units is not None:
+                carbs.append(f"{event.bread_units:g} ХЕ")
+            insulin = ""
+            if event.insulin_units is not None:
+                insulin = f"{event.insulin_units:g} ЕД"
+                if event.insulin_name:
+                    insulin += f" · {event.insulin_name}"
+            self.events_tree.insert(
+                "",
+                "end",
+                values=(
+                    self._format_time(event.occurred_at),
+                    event.category,
+                    event.details or "—",
+                    " · ".join(carbs) or "—",
+                    insulin or "—",
+                ),
+            )
+        if events:
+            self.events_empty.place_forget()
+        else:
+            self.events_empty.place(relx=0.5, rely=0.55, anchor="center")
+
     def _page_header(self, parent: tk.Frame, title: str, subtitle: str) -> tk.Frame:
         header = tk.Frame(parent, bg=BG)
         header.pack(fill="x", padx=30, pady=(25, 16))
@@ -673,6 +858,8 @@ class LibreAlarmApp:
             self._draw_chart()
         if page == "history":
             self._refresh_history_table()
+        if page == "events":
+            self._refresh_events_table()
 
     def _connect_from_settings(self) -> None:
         email = self.email_var.get().strip()

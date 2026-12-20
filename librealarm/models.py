@@ -57,3 +57,14 @@ class ConnectionState:
     selected_patient_id: str | None
     patient_name: str | None
     region: str
+
+
+@dataclass(frozen=True, slots=True)
+class DataEvent:
+    occurred_at: datetime
+    category: str
+    details: str
+    carbohydrates_g: float | None = None
+    bread_units: float | None = None
+    insulin_units: float | None = None
+    insulin_name: str = ""
